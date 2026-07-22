@@ -5,12 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 type View = "feed" | "compare" | "profile" | "task";
 
 const videos = [
-  { id: 1, game: "无畏契约", object: "捷风 / 决斗", author: "点位研究所", title: "进点别急着交烟：先用这一秒确认队友能不能补枪", tag: "进点", accent: "#18d9cf", likes: "2.8万", take: "第一次进点只练“确认队友距离再突进”，不要把技能全交在信息不足的位置。", time: "00:34" },
-  { id: 2, game: "无畏契约", object: "捷风 / 决斗", author: "准星教练", title: "捷风进点先封哪一侧？两种烟位适用完全不同的阵容", tag: "技能", accent: "#ff4c66", likes: "1.6万", take: "烟要切断最难处理的枪线，而不是机械照抄固定点位。", time: "00:48" },
-  { id: 3, game: "无畏契约", object: "捷风 / 决斗", author: "战术复盘室", title: "为什么你冲进去了没人补？问题通常发生在倒计时前", tag: "协同", accent: "#6da8ff", likes: "9,430", take: "队友没有进入可换枪距离时，突进只是在送出第一个击杀。", time: "01:06" },
-  { id: 4, game: "英雄联盟", object: "盲僧 / 打野", author: "野区训练营", title: "刷完第一轮野怪后，先看线权再决定河蟹路线", tag: "节奏", accent: "#f5c451", likes: "7,821", take: "河蟹不是必争资源；没有线权时用反向路线换稳定发育。", time: "00:27" },
-  { id: 5, game: "CS2", object: "Mirage / A区", author: "道具档案", title: "A1 烟之后别干等：这颗闪决定队友能不能出门", tag: "道具", accent: "#a986ff", likes: "1.2万", take: "投掷物价值取决于同步进点，单独记住点位还不够。", time: "00:52" },
-  { id: 6, game: "原神", object: "深境螺旋 / 配队", author: "配队实验室", title: "循环总是断？先查充能轴，不要只盯面板伤害", tag: "配队", accent: "#ff8a5c", likes: "5,206", take: "稳定循环优先于单次爆发，先让关键角色每轮都能开大。", time: "00:41" },
+  { id: 1, src: "/demo-videos/demo-1.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 01", title: "进点别急着交烟：先用这一秒确认队友能不能补枪", tag: "进点", accent: "#18d9cf", likes: "2.8万", take: "第一次进点只练“确认队友距离再突进”，不要把技能全交在信息不足的位置。", time: "00:34" },
+  { id: 2, src: "/demo-videos/demo-2.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 02", title: "捷风进点先封哪一侧？两种烟位适用完全不同的阵容", tag: "技能", accent: "#ff4c66", likes: "1.6万", take: "烟要切断最难处理的枪线，而不是机械照抄固定点位。", time: "00:48" },
+  { id: 3, src: "/demo-videos/demo-3.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 03", title: "为什么你冲进去了没人补？问题通常发生在倒计时前", tag: "协同", accent: "#6da8ff", likes: "9,430", take: "队友没有进入可换枪距离时，突进只是在送出第一个击杀。", time: "01:06" },
+  { id: 4, src: "/demo-videos/demo-4.mp4", game: "英雄联盟", object: "盲僧 / 打野", author: "示例视频 04", title: "刷完第一轮野怪后，先看线权再决定河蟹路线", tag: "节奏", accent: "#f5c451", likes: "7,821", take: "河蟹不是必争资源；没有线权时用反向路线换稳定发育。", time: "00:27" },
+  { id: 5, src: "/demo-videos/demo-5.mp4", game: "CS2", object: "Mirage / A区", author: "示例视频 05", title: "A1 烟之后别干等：这颗闪决定队友能不能出门", tag: "道具", accent: "#a986ff", likes: "1.2万", take: "投掷物价值取决于同步进点，单独记住点位还不够。", time: "00:52" },
+  { id: 6, src: "/demo-videos/demo-6.mp4", game: "原神", object: "深境螺旋 / 配队", author: "示例视频 06", title: "循环总是断？先查充能轴，不要只盯面板伤害", tag: "配队", accent: "#ff8a5c", likes: "5,206", take: "稳定循环优先于单次爆发，先让关键角色每轮都能开大。", time: "00:41" },
 ];
 
 export default function Home() {
@@ -67,7 +67,7 @@ export default function Home() {
       {view === "feed" && <section className={`workspace ${panel ? "panel-open" : ""}`}>
         <div className="video-stage">
           <div className="video-card" style={{ "--accent": video.accent } as React.CSSProperties}>
-            <div className="video-art">{uploadedUrl ? <video className="uploaded-video" src={uploadedUrl} controls autoPlay muted loop /> : <><div className="map-grid"/><div className="hero-orb">▶</div><div className="skill-ring one"/><div className="skill-ring two"/><span className="moment">示例内容 · {video.time}</span></>}</div>
+            <div className="video-art"><video key={uploadedUrl || video.src} className="uploaded-video" src={uploadedUrl || video.src} controls autoPlay muted loop playsInline /><span className="moment real-video">{uploadedUrl ? "本地上传" : `真实示例 ${index + 1}/6`}</span></div>
             <div className="video-copy">
               <strong>{uploadedUrl ? "本地视频" : `@${video.author}`}</strong><p>{uploadedUrl ? uploadedName : video.title}</p><div><span>{uploadedUrl ? "自动识别中" : video.game}</span><span>{uploadedUrl ? "对象待识别" : video.object}</span><span>{uploadedUrl ? "本地上传" : video.tag}</span></div>
             </div>
