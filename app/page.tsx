@@ -27,6 +27,7 @@ export default function Home() {
   const [uploadedName, setUploadedName] = useState("");
   const [analysisStage, setAnalysisStage] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const video = videos[index];
   const selectedVideos = useMemo(() => videos.filter((v) => selected.includes(v.id)), [selected]);
 
@@ -41,6 +42,16 @@ export default function Home() {
     setShowAdd(false);
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => setAnalysisStage((s) => { if (s >= 4) { if (timerRef.current) clearInterval(timerRef.current); return 4; } return s + 1; }), 950);
+  };
+
+  const openFullscreen = async () => {
+    const player = videoRef.current;
+    if (!player) return;
+    if (player.requestFullscreen) await player.requestFullscreen();
+    else {
+      const iosPlayer = player as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+      iosPlayer.webkitEnterFullscreen?.();
+    }
   };
 
   const toggleVideo = (id: number) => setSelected((old) => {
@@ -67,7 +78,7 @@ export default function Home() {
       {view === "feed" && <section className={`workspace ${panel ? "panel-open" : ""}`}>
         <div className="video-stage">
           <div className="video-card" style={{ "--accent": video.accent } as React.CSSProperties}>
-            <div className="video-art"><video key={uploadedUrl || video.src} className="uploaded-video" src={uploadedUrl || video.src} controls autoPlay muted loop playsInline /><span className="moment real-video">{uploadedUrl ? "本地上传" : `真实示例 ${index + 1}/6`}</span></div>
+            <div className="video-art"><video ref={videoRef} key={uploadedUrl || video.src} className="uploaded-video" src={uploadedUrl || video.src} controls autoPlay muted loop playsInline /><span className="moment real-video">{uploadedUrl ? "本地上传" : `真实示例 ${index + 1}/6`}</span><button className="fullscreen-watch" onClick={openFullscreen}>⛶ 全屏观看</button></div>
             <div className="video-copy">
               <strong>{uploadedUrl ? "本地视频" : `@${video.author}`}</strong><p>{uploadedUrl ? uploadedName : video.title}</p><div><span>{uploadedUrl ? "自动识别中" : video.game}</span><span>{uploadedUrl ? "对象待识别" : video.object}</span><span>{uploadedUrl ? "本地上传" : video.tag}</span></div>
             </div>
