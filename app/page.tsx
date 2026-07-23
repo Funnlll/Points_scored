@@ -86,8 +86,17 @@ export default function Home() {
   useEffect(() => {
     if (!authChecked) return;
     if (!user) {
-      setTasks([]);
-      setTasksLoaded(false);
+      let guestTasks:PracticeTask[]=[];
+      try {
+        const saved=localStorage.getItem("rank-up-tasks:guest");
+        if(saved) guestTasks=JSON.parse(saved);
+      } catch {}
+      const id=localStorage.getItem("rank-up-device-id")||crypto.randomUUID();
+      localStorage.setItem("rank-up-device-id",id);
+      setDeviceId(id);
+      setTasks(guestTasks.sort((a,b)=>b.savedAt-a.savedAt));
+      setTasksLoaded(true);
+      setTaskSyncError("");
       return;
     }
     (async () => {
@@ -117,13 +126,17 @@ export default function Home() {
       }
     })();
   }, [authChecked,user]);
-  useEffect(() => { if(tasksLoaded&&user) localStorage.setItem(`rank-up-tasks:${user.id}`,JSON.stringify(tasks)); }, [tasks,tasksLoaded,user]);
+  useEffect(() => {
+    if(!tasksLoaded) return;
+    const cacheKey=user?`rank-up-tasks:${user.id}`:"rank-up-tasks:guest";
+    localStorage.setItem(cacheKey,JSON.stringify(tasks));
+  }, [tasks,tasksLoaded,user]);
 
   const saveCurrentTask = () => {
     const now=Date.now();
     const task:PracticeTask={ id:`${currentVideoKey}:${now}`, videoKey:currentVideoKey, title:taskAction, game:video.game, tag:video.tag, status:"待实践", savedAt:now, videoIndex:uploadedAnalysis?undefined:index, sourceTitle:video.title, difficulty:video.difficulty, isCollection, trigger:taskData.trigger, execution:taskData.execution, abort:taskData.abort, success:taskData.success, evidence:taskData.evidence };
     setTasks((old) => [task, ...old.filter((item)=>item.videoKey!==currentVideoKey || item.status!=="待实践")]);
-    if(deviceId) fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(task)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
+    if(user&&deviceId) fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(task)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
     setFeedback("ready");
   };
 
@@ -133,7 +146,7 @@ export default function Home() {
     const updated:PracticeTask=existing?{...existing,status}:{id:`${taskData.videoKey}:${Date.now()}`,videoKey:taskData.videoKey,title:taskData.title,game:taskData.game,tag:taskData.tag,status,savedAt:Date.now(),sourceTitle:taskData.sourceTitle,difficulty:taskData.difficulty,isCollection:taskData.isCollection,trigger:taskData.trigger,execution:taskData.execution,abort:taskData.abort,success:taskData.success,evidence:taskData.evidence};
     setTasks((old) => existing?old.map(task=>task.id===existing.id?updated:task):[updated,...old]);
     setOpenedTask((old)=>old&&old.videoKey===taskData.videoKey?{...old,status}:old);
-    if(deviceId) fetch("/api/tasks",{method:existing?"PATCH":"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(existing?{id:existing.id,status}:updated)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"反馈保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
+    if(user&&deviceId) fetch("/api/tasks",{method:existing?"PATCH":"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(existing?{id:existing.id,status}:updated)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"反馈保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
   };
 
   const openHistoryTask = (task: PracticeTask) => {
@@ -285,8 +298,7 @@ export default function Home() {
           <div className="panel-actions"><button className="ghost" onClick={() => setShowAdd(true)}>＋ 添加视频</button><button className="primary" onClick={() => setView("task")}>下一局试试 <span>→</span></button></div>
         </aside>}
 
-      {!authChecked&&<div className="modal-backdrop auth-required"><div className="auth-loading">正在检查登录状态…</div></div>}
-      {(showAuth||(authChecked&&!user))&&<div className={`modal-backdrop ${!user?"auth-required":""}`} onClick={()=>{if(user)setShowAuth(false)}}><section className="auth-modal" onClick={event=>event.stopPropagation()}>{user&&<button className="modal-close" onClick={()=>setShowAuth(false)}>×</button>}<span>上分待办账号</span><h2>{authMode==="login"?"欢迎回来":"创建你的账号"}</h2><p>{authMode==="login"?"请先登录，再开始解析视频并同步你的实践进度。":"注册后即可使用视频解析、待实践任务和进度同步。"}</p><div className="auth-tabs"><button className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setAuthError("")}}>密码登录</button><button className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setAuthError("")}}>手机号注册</button></div><form onSubmit={submitAuth}><label>手机号码<input inputMode="numeric" autoComplete="tel" maxLength={11} value={authPhone} onChange={event=>setAuthPhone(event.target.value.replace(/\D/g,""))} placeholder="请输入 11 位手机号码"/></label><label>密码<input type="password" autoComplete={authMode==="login"?"current-password":"new-password"} maxLength={72} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={authMode==="login"?"请输入密码":"请设置至少 8 位密码"}/></label>{authError&&<div className="auth-error">{authError}</div>}<button className="auth-submit" disabled={authBusy}>{authBusy?"处理中…":authMode==="login"?"登录":"注册并登录"}</button></form><small>密码将加密保存。当前版本暂不支持短信验证码和找回密码。</small></section></div>}
+      {showAuth&&<div className="modal-backdrop" onClick={()=>setShowAuth(false)}><section className="auth-modal" onClick={event=>event.stopPropagation()}><button className="modal-close" onClick={()=>setShowAuth(false)}>×</button><span>上分待办账号 · 可选</span><h2>{authMode==="login"?"欢迎回来":"创建你的账号"}</h2><p>{authMode==="login"?"登录后可跨设备同步进度；不登录也可以继续使用，数据仅保存在本机。":"注册用于跨设备同步；游客状态下的数据仍保留在当前浏览器，不会自动混入账号。"}</p><div className="auth-tabs"><button className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setAuthError("")}}>密码登录</button><button className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setAuthError("")}}>手机号注册</button></div><form onSubmit={submitAuth}><label>手机号码<input inputMode="numeric" autoComplete="tel" maxLength={11} value={authPhone} onChange={event=>setAuthPhone(event.target.value.replace(/\D/g,""))} placeholder="请输入 11 位手机号码"/></label><label>密码<input type="password" autoComplete={authMode==="login"?"current-password":"new-password"} maxLength={72} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={authMode==="login"?"请输入密码":"请设置至少 8 位密码"}/></label>{authError&&<div className="auth-error">{authError}</div>}<button className="auth-submit" disabled={authBusy}>{authBusy?"处理中…":authMode==="login"?"登录":"注册并登录"}</button></form><small>关闭此窗口即可继续以游客身份使用。</small></section></div>}
 
       {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><section className="add-modal" onClick={(e)=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowAdd(false)}>×</button><span>添加游戏视频</span><h2>任何游戏，都可以开始解析</h2><p>系统会自动识别游戏、模式、角色、武器或地图；识别不准时你可以随时纠正。</p><label className="upload-zone"><b>↑ 上传本地视频</b><small>MP4 / MOV / WebM · 建议 10 分钟以内</small><input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(e)=>handleFile(e.target.files?.[0])}/></label><div className="or"><i/>或<i/></div><div className="link-input"><input value={shareText} onChange={event=>setShareText(event.target.value)} placeholder="粘贴抖音分享链接或完整分享文本"/><button disabled={linkBusy} onClick={handleShareLink}>{linkBusy?"读取中…":"读取链接"}</button></div>{analysisError&&<div className="link-error">{analysisError}</div>}<div className="api-ready"><i>⌁</i><p><b>TikHub 视频解析已连接</b><small>取得视频后会自动抽取关键帧，并交给 qwen-vl-max 分析</small></p></div><small className="permission-note">请仅解析你有权使用的公开视频；视频地址仅用于本次分析</small></section></div>}
 
@@ -299,7 +311,7 @@ export default function Home() {
         </div>
       </section></div></aside>}
 
-      {view === "profile" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page profile-page"><div className="page-title"><div><button onClick={()=>setView("feed")}>← 返回视频</button><h1>我的进度</h1><p>收藏不是终点，执行过的攻略才会留在这里。</p></div></div>{taskSyncError&&<div className="sync-error">云端同步失败：{taskSyncError}。当前显示的是此账号在本机的备用数据。</div>}<div className="stats"><article><span>已反馈</span><b>{practicedTasks.length}</b><small>真实局后记录</small></article><article><span>已尝试游戏</span><b>{attemptedGames.size}</b><small>{[...attemptedGames].join(" · ") || "等待第一次练习"}</small></article><article><span>待实践</span><b>{pendingTasks.length}</b><small>{pendingTasks[0]?.title || "暂无待办"}</small></article></div><article className="library"><h2>最近任务</h2>{tasks.length===0?<div className="empty-task"><p><b>还没有保存任务</b><span>从任意视频进入“待实践”，保存后会出现在这里。</span></p><button onClick={()=>setView("feed")}>去看视频 →</button></div>:tasks.slice(0,8).map((task,i)=><div key={task.id}><i>{task.status==="待实践"?String(i+1).padStart(2,"0"):"✓"}</i><p><b>{task.title}</b><span>{task.game} · {task.tag} · {task.status}</span></p><button onClick={()=>openHistoryTask(task)}>{task.status==="待实践"?"打开任务 →":"查看记录 →"}</button></div>)}</article></section></div></aside>}
+      {view === "profile" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page profile-page"><div className="page-title"><div><button onClick={()=>setView("feed")}>← 返回视频</button><h1>我的进度</h1><p>{user?"已登录，进度保存在账号中并支持跨设备同步。":"游客模式，进度仅保存在当前浏览器；登录不是必需的。"}</p></div></div>{taskSyncError&&<div className="sync-error">云端同步失败：{taskSyncError}。当前显示的是此账号在本机的备用数据。</div>}<div className="stats"><article><span>已反馈</span><b>{practicedTasks.length}</b><small>真实局后记录</small></article><article><span>已尝试游戏</span><b>{attemptedGames.size}</b><small>{[...attemptedGames].join(" · ") || "等待第一次练习"}</small></article><article><span>待实践</span><b>{pendingTasks.length}</b><small>{pendingTasks[0]?.title || "暂无待办"}</small></article></div><article className="library"><h2>最近任务</h2>{tasks.length===0?<div className="empty-task"><p><b>还没有保存任务</b><span>从任意视频进入“待实践”，保存后会出现在这里。</span></p><button onClick={()=>setView("feed")}>去看视频 →</button></div>:tasks.slice(0,8).map((task,i)=><div key={task.id}><i>{task.status==="待实践"?String(i+1).padStart(2,"0"):"✓"}</i><p><b>{task.title}</b><span>{task.game} · {task.tag} · {task.status}</span></p><button onClick={()=>openHistoryTask(task)}>{task.status==="待实践"?"打开任务 →":"查看记录 →"}</button></div>)}</article></section></div></aside>}
       </section>
     </main>
   );
