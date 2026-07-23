@@ -83,8 +83,41 @@ export default function Home() {
 
   useEffect(() => () => { if (uploadedUrl.startsWith("blob:")) URL.revokeObjectURL(uploadedUrl); if (timerRef.current) clearInterval(timerRef.current); }, [uploadedUrl]);
   useEffect(() => { fetch("/api/auth/me").then(response=>response.json()).then((data:{user:AuthUser|null})=>setUser(data.user)).catch(()=>setUser(null)).finally(()=>setAuthChecked(true)); }, []);
-  useEffect(() => { if(!authChecked)return; (async()=>{ let localTasks:PracticeTask[]=[]; try { const saved=localStorage.getItem("rank-up-tasks"); if(saved) localTasks=JSON.parse(saved); } catch {} const id=localStorage.getItem("rank-up-device-id")||crypto.randomUUID(); localStorage.setItem("rank-up-device-id",id); setDeviceId(id); try { if(user)await fetch("/api/auth/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id})}); const response=await fetch("/api/tasks",{headers:{"x-device-id":id}}); const data=await response.json() as {tasks?:PracticeTask[];error?:string}; if(!response.ok) throw new Error(data.error||"数据库读取失败"); const remote=data.tasks||[]; const remoteIds=new Set(remote.map(task=>task.id)); const missing=localTasks.filter(task=>!remoteIds.has(task.id)); await Promise.all(missing.map(task=>fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json","x-device-id":id},body:JSON.stringify(task)}))); setTasks([...missing,...remote].sort((a,b)=>b.savedAt-a.savedAt)); } catch(error) { setTasks(localTasks); setTaskSyncError(error instanceof Error?error.message:"数据库连接失败"); } finally { setTasksLoaded(true); } })(); }, [authChecked,user]);
-  useEffect(() => { if(tasksLoaded) localStorage.setItem("rank-up-tasks",JSON.stringify(tasks)); }, [tasks,tasksLoaded]);
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!user) {
+      setTasks([]);
+      setTasksLoaded(false);
+      return;
+    }
+    (async () => {
+      const cacheKey=`rank-up-tasks:${user.id}`;
+      let cachedTasks:PracticeTask[]=[];
+      try {
+        const saved=localStorage.getItem(cacheKey);
+        if(saved) cachedTasks=JSON.parse(saved);
+      } catch {}
+      const id=localStorage.getItem("rank-up-device-id")||crypto.randomUUID();
+      localStorage.setItem("rank-up-device-id",id);
+      setDeviceId(id);
+      try {
+        await fetch("/api/auth/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id})});
+        const response=await fetch("/api/tasks",{headers:{"x-device-id":id}});
+        const data=await response.json() as {tasks?:PracticeTask[];error?:string};
+        if(!response.ok) throw new Error(data.error||"数据库读取失败");
+        const remote=(data.tasks||[]).sort((a,b)=>b.savedAt-a.savedAt);
+        setTasks(remote);
+        localStorage.setItem(cacheKey,JSON.stringify(remote));
+        setTaskSyncError("");
+      } catch(error) {
+        setTasks(cachedTasks);
+        setTaskSyncError(error instanceof Error?error.message:"数据库连接失败");
+      } finally {
+        setTasksLoaded(true);
+      }
+    })();
+  }, [authChecked,user]);
+  useEffect(() => { if(tasksLoaded&&user) localStorage.setItem(`rank-up-tasks:${user.id}`,JSON.stringify(tasks)); }, [tasks,tasksLoaded,user]);
 
   const saveCurrentTask = () => {
     const now=Date.now();
@@ -190,7 +223,6 @@ export default function Home() {
 
   const logout = async () => {
     await fetch("/api/auth/logout", { method:"POST" });
-    localStorage.removeItem("rank-up-tasks");
     setUser(null); setTasksLoaded(false); setTasks([]);
   };
 
@@ -267,7 +299,7 @@ export default function Home() {
         </div>
       </section></div></aside>}
 
-      {view === "profile" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page profile-page"><div className="page-title"><div><button onClick={()=>setView("feed")}>← 返回视频</button><h1>我的进度</h1><p>收藏不是终点，执行过的攻略才会留在这里。</p></div></div><div className="stats"><article><span>已反馈</span><b>{practicedTasks.length}</b><small>真实局后记录</small></article><article><span>已尝试游戏</span><b>{attemptedGames.size}</b><small>{[...attemptedGames].join(" · ") || "等待第一次练习"}</small></article><article><span>待实践</span><b>{pendingTasks.length}</b><small>{pendingTasks[0]?.title || "暂无待办"}</small></article></div><article className="library"><h2>最近任务</h2>{tasks.length===0?<div className="empty-task"><p><b>还没有保存任务</b><span>从任意视频进入“待实践”，保存后会出现在这里。</span></p><button onClick={()=>setView("feed")}>去看视频 →</button></div>:tasks.slice(0,8).map((task,i)=><div key={task.id}><i>{task.status==="待实践"?String(i+1).padStart(2,"0"):"✓"}</i><p><b>{task.title}</b><span>{task.game} · {task.tag} · {task.status}</span></p><button onClick={()=>openHistoryTask(task)}>{task.status==="待实践"?"打开任务 →":"查看记录 →"}</button></div>)}</article></section></div></aside>}
+      {view === "profile" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page profile-page"><div className="page-title"><div><button onClick={()=>setView("feed")}>← 返回视频</button><h1>我的进度</h1><p>收藏不是终点，执行过的攻略才会留在这里。</p></div></div>{taskSyncError&&<div className="sync-error">云端同步失败：{taskSyncError}。当前显示的是此账号在本机的备用数据。</div>}<div className="stats"><article><span>已反馈</span><b>{practicedTasks.length}</b><small>真实局后记录</small></article><article><span>已尝试游戏</span><b>{attemptedGames.size}</b><small>{[...attemptedGames].join(" · ") || "等待第一次练习"}</small></article><article><span>待实践</span><b>{pendingTasks.length}</b><small>{pendingTasks[0]?.title || "暂无待办"}</small></article></div><article className="library"><h2>最近任务</h2>{tasks.length===0?<div className="empty-task"><p><b>还没有保存任务</b><span>从任意视频进入“待实践”，保存后会出现在这里。</span></p><button onClick={()=>setView("feed")}>去看视频 →</button></div>:tasks.slice(0,8).map((task,i)=><div key={task.id}><i>{task.status==="待实践"?String(i+1).padStart(2,"0"):"✓"}</i><p><b>{task.title}</b><span>{task.game} · {task.tag} · {task.status}</span></p><button onClick={()=>openHistoryTask(task)}>{task.status==="待实践"?"打开任务 →":"查看记录 →"}</button></div>)}</article></section></div></aside>}
       </section>
     </main>
   );
