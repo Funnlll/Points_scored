@@ -162,6 +162,24 @@ export default function Home() {
     }
   };
 
+  const seekToTimeline = (timestamp: string) => {
+    const player = videoRef.current;
+    if (!player) return;
+    const parts = timestamp.split(":").map(Number);
+    if (parts.some(Number.isNaN)) return;
+    const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+    const seek = () => {
+      const target = Number.isFinite(player.duration)
+        ? Math.min(seconds, Math.max(0, player.duration - 0.05))
+        : seconds;
+      player.currentTime = target;
+      void player.play().catch(() => undefined);
+    };
+    if (player.readyState >= 1) seek();
+    else player.addEventListener("loadedmetadata", seek, { once: true });
+    if (window.matchMedia("(max-width: 900px)").matches) setPanel(false);
+  };
+
   const toggleVideo = (id: number) => setSelected((old) => {
     if (old.includes(id)) return old.filter((x) => x !== id);
     const target = videos.find((v) => v.id === id);
@@ -226,7 +244,7 @@ export default function Home() {
             <div className="source-row"><span style={{background: video.accent}}>▶</span><div><b>{uploadedUrl ? uploadedName : video.author}</b><small>{uploadedUrl ? "游戏与内容对象正在识别" : `${video.game} · ${video.object} · ${video.tag}`}</small></div><em>{uploadedUrl && analysisStage < 4 ? `解析 ${analysisStage}/4` : "分析完成"}</em></div>
             {analysisError ? <div className="analysis-error"><b>解析失败</b><p>{analysisError}</p><button onClick={()=>setShowAdd(true)}>重新选择视频</button></div> : uploadedUrl && analysisStage < 4 ? <div className="pipeline"><label>真实解析进度</label>{["浏览器提取视频关键帧","调用 qwen-vl-max 识别内容","生成结构化攻略","校验并呈现结果"].map((x,i)=><div className={analysisStage>i?"done":analysisStage===i?"running":""} key={x}><i>{analysisStage>i?"✓":i+1}</i><span>{x}</span><b>{analysisStage>i?"完成":analysisStage===i?"处理中":"等待"}</b></div>)}<small>视频仅在本机播放；发送给模型的是压缩关键帧，不包含音频。</small></div> : <div className="verdict"><label><i/> 30 秒结论</label><h1>{video.take}</h1><p>自动识别：<b>{`${video.game} · ${video.object}`}</b></p><div className="confidence">置信度：{uploadedAnalysis?.confidence ?? "高"} <span>{video.confidenceReason}</span></div></div>}
             <div className="section-title"><b>按视频时间线拆解</b><button>纠正内容</button></div>
-            <ol className="steps">{video.steps.map((step, i)=><li key={step.time}><b>{i+1}</b><div><strong>{step.title}</strong><span>{step.detail}</span></div><time onClick={()=>{ if(videoRef.current){ const [m,s]=step.time.split(":").map(Number); videoRef.current.currentTime=m*60+s; videoRef.current.play(); } }}>{step.time} ↗</time></li>)}</ol>
+            <ol className="steps">{video.steps.map((step, i)=><li key={`${step.time}-${i}`}><b>{i+1}</b><div><strong>{step.title}</strong><span>{step.detail}</span></div><button className="timeline-seek" type="button" onClick={()=>seekToTimeline(step.time)} aria-label={`跳转到视频 ${step.time}`}>{step.time} ↗</button></li>)}</ol>
             <details open><summary>适用条件与放弃条件 <span>⌄</span></summary><div className="conditions"><div><i className="yes">✓</i><p><b>适合参考</b><span>{video.conditions.join("；")}</span></p></div><div><i className="no">×</i><p><b>这次先放弃或调整</b><span>{video.exceptions.join("；")}</span></p></div></div></details>
             <div className="evidence"><span>信息来源</span><b>qwen-vl-max · 视频画面＋可见字幕</b><small>置信依据：{video.confidenceReason}</small></div>
             <section className="controversy-box"><div className="controversy-title"><span>⚡</span><div><b>争议检测</b><small>只检查同一游戏、同一主题的有效样本</small></div><em>暂无争议</em></div></section>
@@ -235,7 +253,8 @@ export default function Home() {
           <div className="panel-actions"><button className="ghost" onClick={() => setShowAdd(true)}>＋ 添加视频</button><button className="primary" onClick={() => setView("task")}>下一局试试 <span>→</span></button></div>
         </aside>}
 
-      {showAuth&&<div className="modal-backdrop" onClick={()=>setShowAuth(false)}><section className="auth-modal" onClick={event=>event.stopPropagation()}><button className="modal-close" onClick={()=>setShowAuth(false)}>×</button><span>上分待办账号</span><h2>{authMode==="login"?"欢迎回来":"创建你的账号"}</h2><p>{authMode==="login"?"登录后可在不同设备同步待实践任务和游戏进度。":"注册后，当前浏览器保存的任务会自动归入新账号。"}</p><div className="auth-tabs"><button className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setAuthError("")}}>密码登录</button><button className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setAuthError("")}}>手机号注册</button></div><form onSubmit={submitAuth}><label>手机号码<input inputMode="numeric" autoComplete="tel" maxLength={11} value={authPhone} onChange={event=>setAuthPhone(event.target.value.replace(/\D/g,""))} placeholder="请输入 11 位手机号码"/></label><label>密码<input type="password" autoComplete={authMode==="login"?"current-password":"new-password"} maxLength={72} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={authMode==="login"?"请输入密码":"请设置至少 8 位密码"}/></label>{authError&&<div className="auth-error">{authError}</div>}<button className="auth-submit" disabled={authBusy}>{authBusy?"处理中…":authMode==="login"?"登录":"注册并登录"}</button></form><small>密码将加密保存。当前版本暂不支持短信验证码和找回密码。</small></section></div>}
+      {!authChecked&&<div className="modal-backdrop auth-required"><div className="auth-loading">正在检查登录状态…</div></div>}
+      {(showAuth||(authChecked&&!user))&&<div className={`modal-backdrop ${!user?"auth-required":""}`} onClick={()=>{if(user)setShowAuth(false)}}><section className="auth-modal" onClick={event=>event.stopPropagation()}>{user&&<button className="modal-close" onClick={()=>setShowAuth(false)}>×</button>}<span>上分待办账号</span><h2>{authMode==="login"?"欢迎回来":"创建你的账号"}</h2><p>{authMode==="login"?"请先登录，再开始解析视频并同步你的实践进度。":"注册后即可使用视频解析、待实践任务和进度同步。"}</p><div className="auth-tabs"><button className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setAuthError("")}}>密码登录</button><button className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setAuthError("")}}>手机号注册</button></div><form onSubmit={submitAuth}><label>手机号码<input inputMode="numeric" autoComplete="tel" maxLength={11} value={authPhone} onChange={event=>setAuthPhone(event.target.value.replace(/\D/g,""))} placeholder="请输入 11 位手机号码"/></label><label>密码<input type="password" autoComplete={authMode==="login"?"current-password":"new-password"} maxLength={72} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={authMode==="login"?"请输入密码":"请设置至少 8 位密码"}/></label>{authError&&<div className="auth-error">{authError}</div>}<button className="auth-submit" disabled={authBusy}>{authBusy?"处理中…":authMode==="login"?"登录":"注册并登录"}</button></form><small>密码将加密保存。当前版本暂不支持短信验证码和找回密码。</small></section></div>}
 
       {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><section className="add-modal" onClick={(e)=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowAdd(false)}>×</button><span>添加游戏视频</span><h2>任何游戏，都可以开始解析</h2><p>系统会自动识别游戏、模式、角色、武器或地图；识别不准时你可以随时纠正。</p><label className="upload-zone"><b>↑ 上传本地视频</b><small>MP4 / MOV / WebM · 建议 10 分钟以内</small><input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(e)=>handleFile(e.target.files?.[0])}/></label><div className="or"><i/>或<i/></div><div className="link-input"><input value={shareText} onChange={event=>setShareText(event.target.value)} placeholder="粘贴抖音分享链接或完整分享文本"/><button disabled={linkBusy} onClick={handleShareLink}>{linkBusy?"读取中…":"读取链接"}</button></div>{analysisError&&<div className="link-error">{analysisError}</div>}<div className="api-ready"><i>⌁</i><p><b>TikHub 视频解析已连接</b><small>取得视频后会自动抽取关键帧，并交给 qwen-vl-max 分析</small></p></div><small className="permission-note">请仅解析你有权使用的公开视频；视频地址仅用于本次分析</small></section></div>}
 
