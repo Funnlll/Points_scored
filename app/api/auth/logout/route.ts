@@ -1,0 +1,2 @@
+import { getPool } from "../../../../lib/db";import { secureCookie,sessionCookie,sha256 } from "../../../../lib/auth";
+export async function POST(request:Request){const token=sessionCookie(request);if(token)await getPool().query("DELETE FROM auth_sessions WHERE token_hash=$1",[await sha256(token)]);return Response.json({ok:true},{headers:{"Set-Cookie":`rankup_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureCookie(request.url)}`}})}

@@ -1,0 +1,2 @@
+import { currentUser } from "../../../../lib/auth";import { getPool } from "../../../../lib/db";
+export async function POST(request:Request){const user=await currentUser(request);if(!user)return Response.json({error:"未登录"},{status:401});const {deviceId}=await request.json() as {deviceId?:string};if(!deviceId)return Response.json({error:"缺少设备标识"},{status:400});await getPool().query("UPDATE practice_tasks SET user_id=$1 WHERE device_id=$2 AND user_id IS NULL",[user.id,deviceId]);return Response.json({ok:true})}

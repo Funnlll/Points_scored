@@ -1,23 +1,47 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-type View = "feed" | "compare" | "profile" | "task";
+type View = "feed" | "profile" | "task";
+type AnalysisResult = { game:string; object:string; title:string; tag:string; take:string; difficulty:string; steps:Array<{time:string;title:string;detail:string}>; conditions:string[]; exceptions:string[]; confidence:string; confidenceReason:string };
+type PracticeTask = { id:string; videoKey:string; title:string; game:string; tag:string; status:"待实践"|"做到了"|"没做到"|"这局不适合"; savedAt:number; videoIndex?:number; sourceTitle?:string; difficulty?:string; isCollection?:boolean; trigger?:string; execution?:string; abort?:string; success?:string; evidence?:string[] };
+type AuthUser = { id:string; phone:string; nickname:string; avatar:string|null };
+
+async function extractVideoFrames(input: File|string, count = 12): Promise<{ frames:string[]; duration:number }> {
+  const local = input instanceof File;
+  const source = local ? URL.createObjectURL(input) : input;
+  const media = document.createElement("video");
+  media.muted = true; media.preload = "auto"; media.src = source;
+  await new Promise<void>((resolve, reject) => { media.onloadedmetadata = () => resolve(); media.onerror = () => reject(new Error("无法读取视频文件")); });
+  const duration = Number.isFinite(media.duration) ? media.duration : 0;
+  if (duration < 2) { if(local)URL.revokeObjectURL(source); throw new Error("视频至少需要 2 秒"); }
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 480 / Math.max(media.videoWidth, media.videoHeight));
+  canvas.width = Math.max(1, Math.round(media.videoWidth * scale)); canvas.height = Math.max(1, Math.round(media.videoHeight * scale));
+  const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("浏览器无法提取关键帧");
+  const frames:string[] = [];
+  for (let i=0;i<count;i++) {
+    media.currentTime = Math.min(duration - .05, (duration * i) / Math.max(1, count - 1));
+    await new Promise<void>((resolve, reject) => { const timer=setTimeout(()=>reject(new Error("关键帧提取超时")),8000); media.onseeked=()=>{clearTimeout(timer);resolve()}; });
+    ctx.drawImage(media,0,0,canvas.width,canvas.height); frames.push(canvas.toDataURL("image/jpeg",.68));
+  }
+  if(local)URL.revokeObjectURL(source); return { frames, duration };
+}
 
 const videos = [
-  { id: 1, src: "/demo-videos/demo-1.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 01", title: "进点别急着交烟：先用这一秒确认队友能不能补枪", tag: "进点", accent: "#18d9cf", likes: "2.8万", take: "第一次进点只练“确认队友距离再突进”，不要把技能全交在信息不足的位置。", time: "00:34" },
-  { id: 2, src: "/demo-videos/demo-2.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 02", title: "捷风进点先封哪一侧？两种烟位适用完全不同的阵容", tag: "技能", accent: "#ff4c66", likes: "1.6万", take: "烟要切断最难处理的枪线，而不是机械照抄固定点位。", time: "00:48" },
-  { id: 3, src: "/demo-videos/demo-3.mp4", game: "无畏契约", object: "捷风 / 决斗", author: "示例视频 03", title: "为什么你冲进去了没人补？问题通常发生在倒计时前", tag: "协同", accent: "#6da8ff", likes: "9,430", take: "队友没有进入可换枪距离时，突进只是在送出第一个击杀。", time: "01:06" },
-  { id: 4, src: "/demo-videos/demo-4.mp4", game: "英雄联盟", object: "盲僧 / 打野", author: "示例视频 04", title: "刷完第一轮野怪后，先看线权再决定河蟹路线", tag: "节奏", accent: "#f5c451", likes: "7,821", take: "河蟹不是必争资源；没有线权时用反向路线换稳定发育。", time: "00:27" },
-  { id: 5, src: "/demo-videos/demo-5.mp4", game: "CS2", object: "Mirage / A区", author: "示例视频 05", title: "A1 烟之后别干等：这颗闪决定队友能不能出门", tag: "道具", accent: "#a986ff", likes: "1.2万", take: "投掷物价值取决于同步进点，单独记住点位还不够。", time: "00:52" },
-  { id: 6, src: "/demo-videos/demo-6.mp4", game: "原神", object: "深境螺旋 / 配队", author: "示例视频 06", title: "循环总是断？先查充能轴，不要只盯面板伤害", tag: "配队", accent: "#ff8a5c", likes: "5,206", take: "稳定循环优先于单次爆发，先让关键角色每轮都能开大。", time: "00:41" },
+  { id: 1, src: "/demo-videos/demo-1.mp4", game: "王者荣耀", object: "六耳猕猴 / 老夫子 / 对抗路", author: "示例视频 01", title: "六耳猕猴对抗路实战教学", tag: "玩法教学", accent: "#18d9cf", likes: "2.8万", take: "视频详细讲解了六耳猕猴在对抗路的技能连招、铭文出装及对线技巧。", time: "00:00", difficulty: "进阶", steps: [{time:"00:00",title:"掌握一技能秒杀机制",detail:"理解高爆发窗口与起手时机"},{time:"00:15",title:"二级完成技能组合",detail:"利用连招争取对线击杀"},{time:"00:30",title:"对线老夫子时反打",detail:"用技能规避控制并寻找反打窗口"},{time:"01:20",title:"配置铭文与出装",detail:"强化中期切后排能力"}], conditions:["对抗路对线环境","以六耳猕猴为主力英雄","面对高爆发或控制型英雄"], exceptions:["远程消耗型英雄对线时需调整打法","不适用于团队辅助定位"], confidenceReason:"具体操作演示、连招、铭文和出装信息完整，且有可见字幕辅助。" },
+  { id: 2, src: "/demo-videos/demo-2.mp4", game: "洛克王国", object: "精灵 / 地图 / 炼金壶", author: "示例视频 02", title: "洛克王国超实用隐藏技巧", tag: "隐藏技巧", accent: "#ff4c66", likes: "1.6万", take: "视频展示了拍照、地图点亮、护盾触发、精灵信息查看、恢复道具使用与快速采集等隐藏技巧。", time: "00:16", difficulty: "入门", steps: [{time:"00:16",title:"从结束界面打开相机",detail:"点击相机图标回看游戏画面"},{time:"00:23",title:"靠近炼金壶点亮地图",detail:"跑图时触发地图自动点亮"},{time:"00:30",title:"用星灵之泪触发护盾增益",detail:"击打高级护盾获得对应效果"},{time:"00:45",title:"查看精灵完整资料",detail:"从分享卡牌查看编号、描述、初遇时间和性格"}], conditions:["已登录《洛克王国》","已完成基础任务并解锁对应功能"], exceptions:["部分技巧可能随版本更新失效","新手需先熟悉基础操作"], confidenceReason:"多个界面操作和可见字幕可相互验证。" },
+  { id: 3, src: "/demo-videos/demo-3.mp4", game: "云顶之弈", object: "S16 / 海克斯典籍 / 羁绊", author: "示例视频 03", title: "S16 海克斯典籍全新玩法解析", tag: "机制攻略", accent: "#6da8ff", likes: "9,430", take: "视频介绍了 S16 海克斯典籍模式中各羁绊的激活条件与效果，以及科技钥匙、秩序钥匙等关键机制。", time: "00:05", difficulty: "进阶", steps: [{time:"00:05",title:"理解约德尔人的两种钥匙",detail:"区分秩序钥匙与科技钥匙的属性加成"},{time:"00:29",title:"激活比尔吉沃特羁绊",detail:"利用金币奖励与英雄召唤机制"},{time:"01:03",title:"解锁班德尔城增益",detail:"同时登场三个三星约德尔人"},{time:"01:28",title:"比较其他地区羁绊",detail:"按阵容选择诺克萨斯、弗雷尔卓德或暗影岛等效果"}], conditions:["S16 海克斯典籍模式","已完成特定任务并取得羁绊钥匙","熟悉云顶之弈基础机制"], exceptions:["不适用于其他模式或版本","开发版本内容以上线实装为准"], confidenceReason:"羁绊名称、激活条件和界面信息在画面中连续出现。" },
+  { id: 4, src: "/demo-videos/demo-4.mp4", game: "王者荣耀", object: "曜 / 连招 / 出装", author: "示例视频 04", title: "曜实战连招与操作详解", tag: "操作教学", accent: "#f5c451", likes: "7,821", take: "视频通过实战演示和字幕讲解，解析了曜的技能机制、连招技巧、操作设置和不同出装流派。", time: "00:00", difficulty: "进阶", steps: [{time:"00:00",title:"理解曜的被动机制",detail:"观察双剑机制在战斗中的应用"},{time:"02:15",title:"练习 12A 消耗连招",detail:"同时用 3A 应对近身威胁"},{time:"03:15",title:"优化操作设置",detail:"调整优先攻击目标和自动追击距离"},{time:"03:36",title:"按阵容选择出装",detail:"在暴击流与冰脉流之间做选择"}], conditions:["正在使用曜","已熟悉英雄基础技能","希望提升操作细节"], exceptions:["完全不了解曜的新手应先学习基础技能","其他英雄不可直接照搬连招"], confidenceReason:"实战画面、设置界面和可见字幕能对应关键结论。" },
+  { id: 5, src: "/demo-videos/demo-5.mp4", game: "三角洲行动", object: "潜行 / 武器 / 地图", author: "示例视频 05", title: "战术潜行与心理博弈", tag: "剧情集锦", accent: "#a986ff", likes: "1.2万", take: "玩家通过伪装与心理战术完成潜行任务，并在保险库区域清理敌人。该视频偏娱乐集锦，并非完整教学。", time: "00:05", difficulty: "进阶", steps: [{time:"00:05",title:"利用声音误导敌人",detail:"转移对方注意力，为潜行创造空间"},{time:"00:37",title:"从高处发起突袭",detail:"利用地形快速接近目标"},{time:"01:12",title:"远程处理关键目标",detail:"使用狙击枪完成击杀"},{time:"02:08",title:"进入保险库清理残敌",detail:"推进前再次确认区域风险"}], conditions:["团队配合稳定","具备潜行与伪装技巧","熟悉地图布局"], exceptions:["敌人警觉性过高","队友已经暴露位置","现场干扰过大"], confidenceReason:"画面动作清晰，但剧情语义可能依赖音频，因此仅作有限总结。" },
+  { id: 6, src: "/demo-videos/demo-6.mp4", game: "Valorant", object: "EDG / CHICHOO / ZmjjKK", author: "示例视频 06", title: "EDG 选手精彩操作集锦", tag: "赛事集锦", accent: "#ff8a5c", likes: "5,206", take: "视频展示了 EDG 战队在 Valorant 比赛中的高光时刻和选手表现，属于赛事娱乐内容，不是操作攻略。", time: "00:00", difficulty: "入门", steps: [{time:"00:00",title:"赛事开场",detail:"主持人介绍比赛内容"},{time:"00:06",title:"CHICHOO 交战片段",detail:"展示比赛中的激烈对抗"},{time:"00:15",title:"ZmjjKK 完成关键击杀",detail:"关键回合出现高光操作"},{time:"00:28",title:"EDG 庆祝胜利",detail:"队员完成比赛后的庆祝画面"}], conditions:["Valorant 游戏爱好者","希望观看电竞赛事集锦"], exceptions:["不作为新手教学使用","不应将剪辑片段当作完整战术攻略"], confidenceReason:"队名、选手和比赛画面可识别；内容性质明确为赛事集锦。" },
 ];
 
 export default function Home() {
   const [index, setIndex] = useState(0);
   const [panel, setPanel] = useState(true);
   const [view, setView] = useState<View>("feed");
-  const [selected, setSelected] = useState<number[]>([1, 2, 3]);
+  const [selected, setSelected] = useState<number[]>([1]);
   const [level, setLevel] = useState("会基础操作");
   const [goal, setGoal] = useState("学支援");
   const [quick, setQuick] = useState(false);
@@ -26,22 +50,106 @@ export default function Home() {
   const [uploadedUrl, setUploadedUrl] = useState("");
   const [uploadedName, setUploadedName] = useState("");
   const [analysisStage, setAnalysisStage] = useState(0);
+  const [uploadedAnalysis, setUploadedAnalysis] = useState<AnalysisResult | null>(null);
+  const [analysisError, setAnalysisError] = useState("");
+  const [tasks, setTasks] = useState<PracticeTask[]>([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [openedTask, setOpenedTask] = useState<PracticeTask | null>(null);
+  const [deviceId, setDeviceId] = useState("");
+  const [taskSyncError, setTaskSyncError] = useState("");
+  const [user, setUser] = useState<AuthUser|null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState<"login"|"register">("login");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [shareText, setShareText] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [sourceKind, setSourceKind] = useState<"file"|"douyin"|"">("");
+  const [welcome, setWelcome] = useState(true);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const video = videos[index];
-  const selectedVideos = useMemo(() => videos.filter((v) => selected.includes(v.id)), [selected]);
+  const video = uploadedAnalysis ? { ...uploadedAnalysis, id:0, src:"", author:"本地上传", accent:"#12d8cb", likes:"—", time:uploadedAnalysis.steps[0]?.time ?? "00:00" } : videos[index];
+  const isCollection = video.tag.includes("集锦");
+  const taskStep = video.steps[0];
+  const taskAction = isCollection ? `复盘“${taskStep.title}”片段` : taskStep.title;
+  const currentVideoKey = uploadedAnalysis ? `${sourceKind||"upload"}:${uploadedName}:${video.title}` : `demo:${video.id}`;
+  const taskData = { videoKey:openedTask?.videoKey ?? currentVideoKey, title:openedTask?.title ?? taskAction, game:openedTask?.game ?? video.game, tag:openedTask?.tag ?? video.tag, sourceTitle:openedTask?.sourceTitle ?? video.title, difficulty:openedTask?.difficulty ?? video.difficulty, isCollection:openedTask?.isCollection ?? isCollection, trigger:openedTask?.trigger ?? (isCollection?`播放到 ${taskStep.time} 附近的关键片段`:`${video.conditions[0]}时，准备执行该技巧`), execution:openedTask?.execution ?? video.steps.slice(0,3).map(step=>step.title).join(" → "), abort:openedTask?.abort ?? video.exceptions[0], success:openedTask?.success ?? (isCollection?`能够复述“${taskStep.detail}”并指出画面依据`:`完成一次“${taskAction}”，并记录是否符合视频中的适用条件`), evidence:openedTask?.evidence ?? video.steps.slice(0,3).map(step=>step.time) };
+  const pendingTasks = tasks.filter((task) => task.status === "待实践");
+  const practicedTasks = tasks.filter((task) => task.status !== "待实践");
+  const attemptedGames = new Set(tasks.map((task) => task.game));
 
-  useEffect(() => () => { if (uploadedUrl) URL.revokeObjectURL(uploadedUrl); if (timerRef.current) clearInterval(timerRef.current); }, [uploadedUrl]);
+  useEffect(() => () => { if (uploadedUrl.startsWith("blob:")) URL.revokeObjectURL(uploadedUrl); if (timerRef.current) clearInterval(timerRef.current); }, [uploadedUrl]);
+  useEffect(() => { fetch("/api/auth/me").then(response=>response.json()).then((data:{user:AuthUser|null})=>setUser(data.user)).catch(()=>setUser(null)).finally(()=>setAuthChecked(true)); }, []);
+  useEffect(() => { if(!authChecked)return; (async()=>{ let localTasks:PracticeTask[]=[]; try { const saved=localStorage.getItem("rank-up-tasks"); if(saved) localTasks=JSON.parse(saved); } catch {} const id=localStorage.getItem("rank-up-device-id")||crypto.randomUUID(); localStorage.setItem("rank-up-device-id",id); setDeviceId(id); try { if(user)await fetch("/api/auth/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id})}); const response=await fetch("/api/tasks",{headers:{"x-device-id":id}}); const data=await response.json() as {tasks?:PracticeTask[];error?:string}; if(!response.ok) throw new Error(data.error||"数据库读取失败"); const remote=data.tasks||[]; const remoteIds=new Set(remote.map(task=>task.id)); const missing=localTasks.filter(task=>!remoteIds.has(task.id)); await Promise.all(missing.map(task=>fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json","x-device-id":id},body:JSON.stringify(task)}))); setTasks([...missing,...remote].sort((a,b)=>b.savedAt-a.savedAt)); } catch(error) { setTasks(localTasks); setTaskSyncError(error instanceof Error?error.message:"数据库连接失败"); } finally { setTasksLoaded(true); } })(); }, [authChecked,user]);
+  useEffect(() => { if(tasksLoaded) localStorage.setItem("rank-up-tasks",JSON.stringify(tasks)); }, [tasks,tasksLoaded]);
 
-  const handleFile = (file?: File) => {
+  const saveCurrentTask = () => {
+    const now=Date.now();
+    const task:PracticeTask={ id:`${currentVideoKey}:${now}`, videoKey:currentVideoKey, title:taskAction, game:video.game, tag:video.tag, status:"待实践", savedAt:now, videoIndex:uploadedAnalysis?undefined:index, sourceTitle:video.title, difficulty:video.difficulty, isCollection, trigger:taskData.trigger, execution:taskData.execution, abort:taskData.abort, success:taskData.success, evidence:taskData.evidence };
+    setTasks((old) => [task, ...old.filter((item)=>item.videoKey!==currentVideoKey || item.status!=="待实践")]);
+    if(deviceId) fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(task)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
+    setFeedback("ready");
+  };
+
+  const recordFeedback = (status: PracticeTask["status"]) => {
+    setFeedback(status);
+    const existing=tasks.find(task=>task.videoKey===taskData.videoKey&&task.status==="待实践");
+    const updated:PracticeTask=existing?{...existing,status}:{id:`${taskData.videoKey}:${Date.now()}`,videoKey:taskData.videoKey,title:taskData.title,game:taskData.game,tag:taskData.tag,status,savedAt:Date.now(),sourceTitle:taskData.sourceTitle,difficulty:taskData.difficulty,isCollection:taskData.isCollection,trigger:taskData.trigger,execution:taskData.execution,abort:taskData.abort,success:taskData.success,evidence:taskData.evidence};
+    setTasks((old) => existing?old.map(task=>task.id===existing.id?updated:task):[updated,...old]);
+    setOpenedTask((old)=>old&&old.videoKey===taskData.videoKey?{...old,status}:old);
+    if(deviceId) fetch("/api/tasks",{method:existing?"PATCH":"POST",headers:{"Content-Type":"application/json","x-device-id":deviceId},body:JSON.stringify(existing?{id:existing.id,status}:updated)}).then(async response=>{if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||"反馈保存失败")}).then(()=>setTaskSyncError("")).catch(error=>setTaskSyncError(error.message));
+  };
+
+  const openHistoryTask = (task: PracticeTask) => {
+    const inferredIndex=typeof task.videoIndex==="number"?task.videoIndex:(task.videoKey.startsWith("demo:")?Number(task.videoKey.split(":")[1])-1:undefined);
+    if(typeof inferredIndex === "number" && inferredIndex>=0) { setIndex(inferredIndex); setUploadedUrl(""); setUploadedAnalysis(null); }
+    setOpenedTask(task); setFeedback(task.status==="待实践"?"ready":task.status); setView("task");
+  };
+
+  const handleFile = async (file?: File) => {
     if (!file) return;
-    if (uploadedUrl) URL.revokeObjectURL(uploadedUrl);
+    if (uploadedUrl.startsWith("blob:")) URL.revokeObjectURL(uploadedUrl);
     setUploadedUrl(URL.createObjectURL(file));
     setUploadedName(file.name);
+    setSourceKind("file");
+    setWelcome(false);
     setAnalysisStage(1);
+    setUploadedAnalysis(null);
+    setOpenedTask(null);
+    setAnalysisError("");
     setShowAdd(false);
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => setAnalysisStage((s) => { if (s >= 4) { if (timerRef.current) clearInterval(timerRef.current); return 4; } return s + 1; }), 950);
+    try {
+      const extracted = await extractVideoFrames(file);
+      setAnalysisStage(2);
+      const response = await fetch("/api/analyze", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ ...extracted, fileName:file.name }) });
+      setAnalysisStage(3);
+      const result = await response.json() as AnalysisResult & { error?:string };
+      if (!response.ok || result.error) throw new Error(result.error || "模型解析失败");
+      if (!result.steps?.length || !result.conditions?.length || !result.exceptions?.length) throw new Error("模型结果缺少必要字段，请重试");
+      setUploadedAnalysis(result); setAnalysisStage(4);
+    } catch (error) {
+      setAnalysisError(error instanceof Error ? error.message : "解析失败，请重试"); setAnalysisStage(0);
+    }
+  };
+
+  const handleShareLink = async () => {
+    if(!shareText.trim()){setAnalysisError("请先粘贴抖音分享链接或完整分享文本");return}
+    setLinkBusy(true);setAnalysisError("");
+    try{
+      const response=await fetch("/api/douyin/resolve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:shareText})});
+      const resolved=await response.json() as {title?:string;videoUrl?:string;error?:string};
+      if(!response.ok||!resolved.videoUrl)throw new Error(resolved.error||"没有取得可播放的视频");
+      if(uploadedUrl.startsWith("blob:"))URL.revokeObjectURL(uploadedUrl);
+      setUploadedUrl(resolved.videoUrl);setUploadedName(resolved.title||"抖音分享视频");setSourceKind("douyin");setWelcome(false);setShowAdd(false);setUploadedAnalysis(null);setOpenedTask(null);setAnalysisStage(1);
+      const extracted=await extractVideoFrames(resolved.videoUrl);setAnalysisStage(2);
+      const analysisResponse=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...extracted,fileName:resolved.title||"抖音分享视频"})});setAnalysisStage(3);
+      const result=await analysisResponse.json() as AnalysisResult&{error?:string};if(!analysisResponse.ok||result.error)throw new Error(result.error||"模型解析失败");
+      if(!result.steps?.length||!result.conditions?.length||!result.exceptions?.length)throw new Error("模型结果缺少必要字段，请重试");
+      setUploadedAnalysis(result);setAnalysisStage(4);
+    }catch(error){setAnalysisError(error instanceof Error?error.message:"读取链接失败，请重试");setAnalysisStage(0)}finally{setLinkBusy(false)}
   };
 
   const openFullscreen = async () => {
@@ -57,77 +165,91 @@ export default function Home() {
   const toggleVideo = (id: number) => setSelected((old) => {
     if (old.includes(id)) return old.filter((x) => x !== id);
     const target = videos.find((v) => v.id === id);
-    const currentGame = videos.find((v) => v.id === old[0])?.game;
-    if (currentGame && target?.game !== currentGame) return [id];
+    const base = videos.find((v) => v.id === old[0]);
+    if (base && target && (target.game !== base.game || target.tag !== base.tag)) return [id];
     return old.length < 5 ? [...old, id] : old;
   });
+
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method:"POST" });
+    localStorage.removeItem("rank-up-tasks");
+    setUser(null); setTasksLoaded(false); setTasks([]);
+  };
+
+  const submitAuth = async (event:React.FormEvent) => {
+    event.preventDefault(); setAuthError("");
+    if(!/^1[3-9]\d{9}$/.test(authPhone)){setAuthError("请输入正确的 11 位手机号");return}
+    if(authPassword.length<8){setAuthError("密码至少需要 8 位");return}
+    setAuthBusy(true);
+    try{
+      const response=await fetch(`/api/auth/${authMode}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone:authPhone,password:authPassword})});
+      const data=await response.json() as {user?:AuthUser;error?:string};
+      if(!response.ok||!data.user)throw new Error(data.error||"操作失败，请稍后重试");
+      setUser(data.user); setShowAuth(false); setAuthPassword(""); setTasksLoaded(false);
+    }catch(error){setAuthError(error instanceof Error?error.message:"操作失败，请稍后重试")}finally{setAuthBusy(false)}
+  };
 
   return (
     <main className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => setView("feed")}><span>↗</span> 下一局试试</button>
-        <div className="demo-pill"><i /> 示例体验模式</div>
+        <button className="brand" onClick={() => {setView("feed");setWelcome(true)}}><span>↗</span> 上分待办</button>
+        <div className="demo-pill"><i /> AI 视频解析</div>
         <nav>
-          <button className={view === "feed" ? "active" : ""} onClick={() => setView("feed")}>视频流</button>
-          <button className={view === "compare" ? "active" : ""} onClick={() => setView("compare")}>攻略对比 <b>{selected.length}</b></button>
-          <button className={view === "task" ? "active" : ""} onClick={() => setView("task")}>待实践</button>
+          <button className={view === "feed" ? "active" : ""} onClick={() => setView("feed")}>解析视频</button>
+          <button className={view === "task" ? "active" : ""} onClick={() => {setOpenedTask(null);setView("task")}}>待实践</button>
           <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>我的进度</button>
         </nav>
+        <div className="account-area">{user?<><button className="account-user" onClick={()=>setView("profile")}>{user.avatar?<img src={user.avatar} alt=""/>:<i>{user.nickname.slice(0,1)}</i>}<span>{user.nickname}</span></button><button className="logout" onClick={logout}>退出</button></>:<button className="phone-login" onClick={()=>setShowAuth(true)}>登录 / 注册</button>}</div>
       </header>
 
-      {view === "feed" && <section className={`workspace ${panel ? "panel-open" : ""}`}>
+      <section className={`workspace ${view !== "feed" || panel ? "panel-open" : ""}`}>
         <div className="video-stage">
+          {welcome&&view==="feed"?<section className="welcome-input"><div className="welcome-mark">✦</div><span>AI 游戏视频攻略助手</span><h1>把游戏视频交给 AI<br/><em>拆成下一局能实践的攻略</em></h1><p>支持任意游戏。粘贴抖音分享链接，自动识别关键操作、适用条件和放弃条件。</p><div className="welcome-link"><input value={shareText} onChange={event=>setShareText(event.target.value)} placeholder="粘贴抖音分享链接或完整分享文本" onKeyDown={event=>{if(event.key==="Enter")handleShareLink()}}/><button disabled={linkBusy} onClick={handleShareLink}>{linkBusy?"解析中…":"解析视频 →"}</button></div>{analysisError&&<div className="welcome-error">{analysisError}</div>}<div className="welcome-divider"><i/>或<i/></div><label className="welcome-upload">↑ 上传本地视频<input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={event=>handleFile(event.target.files?.[0])}/></label><small>视频只用于本次分析 · 请确保你拥有相应使用权限</small><button className="browse-demos" onClick={()=>{setWelcome(false);setAnalysisError("")}}>暂时没有视频？浏览 6 个真实示例 <b>→</b></button></section>:<>
           <div className="video-card" style={{ "--accent": video.accent } as React.CSSProperties}>
-            <div className="video-art"><video ref={videoRef} key={uploadedUrl || video.src} className="uploaded-video" src={uploadedUrl || video.src} controls autoPlay muted loop playsInline /><span className="moment real-video">{uploadedUrl ? "本地上传" : `真实示例 ${index + 1}/6`}</span><button className="fullscreen-watch" onClick={openFullscreen}>⛶ 全屏观看</button></div>
+            <div className="video-art"><video ref={videoRef} key={uploadedUrl || video.src} className="uploaded-video" src={uploadedUrl || video.src} controls autoPlay muted loop playsInline /><span className="moment real-video">{uploadedUrl ? sourceKind==="douyin"?"抖音链接":"本地上传" : `真实示例 ${index + 1}/6`}</span><button className="fullscreen-watch" onClick={openFullscreen}>⛶ 全屏观看</button></div>
             <div className="video-copy">
-              <strong>{uploadedUrl ? "本地视频" : `@${video.author}`}</strong><p>{uploadedUrl ? uploadedName : video.title}</p><div><span>{uploadedUrl ? "自动识别中" : video.game}</span><span>{uploadedUrl ? "对象待识别" : video.object}</span><span>{uploadedUrl ? "本地上传" : video.tag}</span></div>
+              <strong>{uploadedUrl ? sourceKind==="douyin"?"抖音分享视频":"本地视频" : `@${video.author}`}</strong><p>{uploadedUrl ? uploadedName : video.title}</p><div><span>{uploadedUrl ? "自动识别中" : video.game}</span><span>{uploadedUrl ? "对象待识别" : video.object}</span><span>{uploadedUrl ? sourceKind==="douyin"?"链接导入":"本地上传" : video.tag}</span></div>
             </div>
             <aside className="social"><button>♡<small>{video.likes}</small></button><button>◯<small>826</small></button><button>☆<small>收藏</small></button><button className="ai-orb" onClick={() => setPanel(true)}>AI<small>拆攻略</small></button></aside>
             <div className="progress"><i/></div>
           </div>
-          <div className="feed-controls"><button disabled={index === 0} onClick={() => setIndex(index - 1)}>↑</button><span>{index + 1} / 6</span><button disabled={index === 5} onClick={() => setIndex(index + 1)}>↓</button></div>
+          <div className="feed-controls"><button disabled={index === 0} onClick={() => {setOpenedTask(null);setFeedback("");setIndex(index - 1)}}>↑</button><span>{index + 1} / 6</span><button disabled={index === 5} onClick={() => {setOpenedTask(null);setFeedback("");setIndex(index + 1)}}>↓</button></div>
           {!panel && <button className="restore" onClick={() => setPanel(true)}>AI 已拆好 · 查看攻略 →</button>}
+          </>}
         </div>
 
-        {panel && <aside className="ai-panel">
-          <div className="panel-head"><div><span className="spark">✦</span><strong>AI 拆攻略</strong><small>基于当前视频 · 示例数据</small></div><div><button title="最小化" onClick={() => setPanel(false)}>—</button><button title="关闭" onClick={() => setPanel(false)}>×</button></div></div>
+        {view==="feed"&&panel&&welcome&&<aside className="ai-panel welcome-panel"><div className="welcome-panel-inner"><span>解析后，你会得到</span><h2>不是一段泛泛总结，<br/>而是一张可执行任务卡。</h2><ol><li><b>01</b><div><strong>30 秒核心结论</strong><p>快速判断这个视频是否值得学。</p></div></li><li><b>02</b><div><strong>按时间线拆解</strong><p>关键操作对应到视频中的具体时刻。</p></div></li><li><b>03</b><div><strong>适用与放弃条件</strong><p>告诉你什么时候照做，什么时候不要硬套。</p></div></li><li><b>04</b><div><strong>下一局实践任务</strong><p>把攻略变成一件能够验证的小目标。</p></div></li></ol><div className="welcome-example"><i>✓</i><p><b>支持所有游戏类型</b><span>MOBA、FPS、战术竞技、自走棋、休闲与单机游戏</span></p></div></div></aside>}
+
+        {view === "feed" && panel && !welcome && <aside className="ai-panel">
+          <div className="panel-head"><div><span className="spark">✦</span><strong>AI 拆攻略</strong></div><div><button title="最小化" onClick={() => setPanel(false)}>—</button><button title="关闭" onClick={() => setPanel(false)}>×</button></div></div>
           <div className="panel-scroll">
             <div className="source-row"><span style={{background: video.accent}}>▶</span><div><b>{uploadedUrl ? uploadedName : video.author}</b><small>{uploadedUrl ? "游戏与内容对象正在识别" : `${video.game} · ${video.object} · ${video.tag}`}</small></div><em>{uploadedUrl && analysisStage < 4 ? `解析 ${analysisStage}/4` : "分析完成"}</em></div>
-            {uploadedUrl && analysisStage < 4 ? <div className="pipeline"><label>实时解析管线</label>{["提取音频与关键帧","识别游戏和内容对象","生成带时间点的攻略","校验结论与置信度"].map((x,i)=><div className={analysisStage>i?"done":analysisStage===i?"running":""} key={x}><i>{analysisStage>i?"✓":i+1}</i><span>{x}</span><b>{analysisStage>i?"完成":analysisStage===i?"处理中":"等待"}</b></div>)}<small>演示版在浏览器中模拟阶段状态；接入模型 API 后由服务端流式回传。</small></div> : <div className="verdict"><label><i/> 30 秒结论</label><h1>{uploadedUrl ? "已完成结构化解析，可以继续核对游戏、对象和证据时间点。" : video.take}</h1><p>自动识别：<b>{uploadedUrl ? "游戏待人工确认" : `${video.game} · ${video.object}`}</b></p><div className="confidence">置信度：{uploadedUrl ? "中" : "高"} <span>{uploadedUrl ? "等待接入模型 API 返回实际依据" : "字幕、画面与操作节点一致"}</span></div></div>}
-            <div className="section-title"><b>照着做，只记 3 步</b><button>纠正内容</button></div>
-            <ol className="steps"><li><b>1</b><div><strong>先清完当前兵线</strong><span>不要用支援换一整波线</span></div><time onClick={() => alert("已定位到视频 00:18")}>00:18 ↗</time></li><li><b>2</b><div><strong>看小地图与河道视野</strong><span>确认队友能接应，再选支援路线</span></div><time>00:34 ↗</time></li><li><b>3</b><div><strong>一轮技能后及时回线</strong><span>不强求击杀，拿到节奏就走</span></div><time>00:57 ↗</time></li></ol>
-            <details open><summary>适用条件与放弃条件 <span>⌄</span></summary><div className="conditions"><div><i className="yes">✓</i><p><b>适合照做</b><span>己方边路有控制；河道视野安全；兵线已处理</span></p></div><div><i className="no">×</i><p><b>这次先放弃</b><span>敌方多人消失；队友血量过低；回线会损失大量兵线</span></p></div></div></details>
-            <div className="evidence"><span>信息来源</span><b>视频画面＋字幕</b><small>版本信息：2026.07 · 待游戏内核实</small></div>
-            <div className="related-head"><div><b>{video.game} · 同主题攻略</b><span>只比较同一游戏和主题，已选 {selected.length}/5 条</span></div><button onClick={() => setView("compare")}>查看对比 →</button></div>
-            <div className="related-list">{videos.slice(0, 4).map((v) => <button key={v.id} className={selected.includes(v.id) ? "checked" : ""} onClick={() => toggleVideo(v.id)}><i>{selected.includes(v.id) ? "✓" : "+"}</i><span style={{background:v.accent}}>▶</span><p><b>{v.author}</b><small>{v.take}</small></p></button>)}</div>
+            {analysisError ? <div className="analysis-error"><b>解析失败</b><p>{analysisError}</p><button onClick={()=>setShowAdd(true)}>重新选择视频</button></div> : uploadedUrl && analysisStage < 4 ? <div className="pipeline"><label>真实解析进度</label>{["浏览器提取视频关键帧","调用 qwen-vl-max 识别内容","生成结构化攻略","校验并呈现结果"].map((x,i)=><div className={analysisStage>i?"done":analysisStage===i?"running":""} key={x}><i>{analysisStage>i?"✓":i+1}</i><span>{x}</span><b>{analysisStage>i?"完成":analysisStage===i?"处理中":"等待"}</b></div>)}<small>视频仅在本机播放；发送给模型的是压缩关键帧，不包含音频。</small></div> : <div className="verdict"><label><i/> 30 秒结论</label><h1>{video.take}</h1><p>自动识别：<b>{`${video.game} · ${video.object}`}</b></p><div className="confidence">置信度：{uploadedAnalysis?.confidence ?? "高"} <span>{video.confidenceReason}</span></div></div>}
+            <div className="section-title"><b>按视频时间线拆解</b><button>纠正内容</button></div>
+            <ol className="steps">{video.steps.map((step, i)=><li key={step.time}><b>{i+1}</b><div><strong>{step.title}</strong><span>{step.detail}</span></div><time onClick={()=>{ if(videoRef.current){ const [m,s]=step.time.split(":").map(Number); videoRef.current.currentTime=m*60+s; videoRef.current.play(); } }}>{step.time} ↗</time></li>)}</ol>
+            <details open><summary>适用条件与放弃条件 <span>⌄</span></summary><div className="conditions"><div><i className="yes">✓</i><p><b>适合参考</b><span>{video.conditions.join("；")}</span></p></div><div><i className="no">×</i><p><b>这次先放弃或调整</b><span>{video.exceptions.join("；")}</span></p></div></div></details>
+            <div className="evidence"><span>信息来源</span><b>qwen-vl-max · 视频画面＋可见字幕</b><small>置信依据：{video.confidenceReason}</small></div>
+            <section className="controversy-box"><div className="controversy-title"><span>⚡</span><div><b>争议检测</b><small>只检查同一游戏、同一主题的有效样本</small></div><em>暂无争议</em></div></section>
+            <section className="other-views"><div className="section-title"><b>其他观点提示</b><span>用于补充思考，不参与强制比较</span></div><div><i>1</i><p><b>先核对版本和适用环境</b><span>{video.exceptions[0]}</span></p></div><div><i>2</i><p><b>换一个操作目标观察</b><span>{video.conditions[0]}时可以参考；条件变化后应重新判断。</span></p></div></section>
           </div>
           <div className="panel-actions"><button className="ghost" onClick={() => setShowAdd(true)}>＋ 添加视频</button><button className="primary" onClick={() => setView("task")}>下一局试试 <span>→</span></button></div>
         </aside>}
-      </section>}
 
-      {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><section className="add-modal" onClick={(e)=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowAdd(false)}>×</button><span>添加游戏视频</span><h2>任何游戏，都可以开始解析</h2><p>系统会自动识别游戏、模式、角色、武器或地图；识别不准时你可以随时纠正。</p><label className="upload-zone"><b>↑ 上传本地视频</b><small>MP4 / MOV / WebM · 建议 10 分钟以内</small><input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(e)=>handleFile(e.target.files?.[0])}/></label><div className="or"><i/>或<i/></div><div className="link-input"><input placeholder="粘贴抖音分享链接或分享文本"/><button onClick={()=>alert("公开链接将在后端尝试读取合法元信息；无法取得媒体时进入有限分析。")}>读取链接</button></div><div className="api-ready"><i>⌁</i><p><b>已为大模型 API 预留流式接口</b><small>音频转写、关键帧、OCR 与结构化结果将逐阶段返回</small></p></div><small className="permission-note">上传即表示你拥有该视频的使用权或已获得授权</small></section></div>}
+      {showAuth&&<div className="modal-backdrop" onClick={()=>setShowAuth(false)}><section className="auth-modal" onClick={event=>event.stopPropagation()}><button className="modal-close" onClick={()=>setShowAuth(false)}>×</button><span>上分待办账号</span><h2>{authMode==="login"?"欢迎回来":"创建你的账号"}</h2><p>{authMode==="login"?"登录后可在不同设备同步待实践任务和游戏进度。":"注册后，当前浏览器保存的任务会自动归入新账号。"}</p><div className="auth-tabs"><button className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setAuthError("")}}>密码登录</button><button className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setAuthError("")}}>手机号注册</button></div><form onSubmit={submitAuth}><label>手机号码<input inputMode="numeric" autoComplete="tel" maxLength={11} value={authPhone} onChange={event=>setAuthPhone(event.target.value.replace(/\D/g,""))} placeholder="请输入 11 位手机号码"/></label><label>密码<input type="password" autoComplete={authMode==="login"?"current-password":"new-password"} maxLength={72} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={authMode==="login"?"请输入密码":"请设置至少 8 位密码"}/></label>{authError&&<div className="auth-error">{authError}</div>}<button className="auth-submit" disabled={authBusy}>{authBusy?"处理中…":authMode==="login"?"登录":"注册并登录"}</button></form><small>密码将加密保存。当前版本暂不支持短信验证码和找回密码。</small></section></div>}
 
-      {view === "compare" && <section className="page compare-page">
-        <div className="page-title"><div><button onClick={() => setView("feed")}>← 返回视频</button><h1>这几条攻略，到底听谁的？</h1><p>AI 不替你判输赢，先解释观点背后的适用条件。</p></div><div className="avatars">{selectedVideos.map(v=><i key={v.id} style={{background:v.accent}}>{v.author[0]}</i>)}<span>{selected.length} 条视频</span></div></div>
-        <div className="compare-grid">
-          <div className="compare-main">
-            <article className="consensus"><label>✓ 共同结论</label><h2>突进前先确认队友进入可换枪距离</h2><p>3 条攻略都强调：技能只是进点工具，真正的前提是队友位置与枪线同步。</p><div className="source-tags">{selectedVideos.map(v=><span key={v.id}>▶ {v.time}</span>)}</div></article>
-            <article className="conflict"><label>⚡ 发现 1 组观点冲突</label><h2>捷风应该先交烟突进，还是先等队友道具？</h2><div className="versus"><div><span>方案 A</span><h3>先烟后突，抢占第一落点</h3><p>适合：队友已架好补枪线、需要快速破点</p><small>来源：点位研究所 · 00:34</small></div><b>VS</b><div><span>方案 B</span><h3>等闪与侦查后再进</h3><p>适合：信息不足、防守方交叉枪线完整</p><small>来源：战术复盘室 · 01:06</small></div></div><div className="ai-note"><b>✦ AI 怎么看</b><p>差异来自队友距离与信息完整度，不是固定的技能顺序。以“会基础操作”为条件，先建立同步确认习惯更稳定。</p></div></article>
-          </div>
-          <aside className="selection"><h3>本次对比</h3><p>选择 2—5 条同主题视频</p>{videos.map(v=><button key={v.id} onClick={()=>toggleVideo(v.id)} className={selected.includes(v.id)?"selected":""}><i>{selected.includes(v.id)?"✓":"＋"}</i><span style={{background:v.accent}}>{v.author[0]}</span><div><b>{v.author}</b><small>{v.tag} · {v.time}</small></div></button>)}<button className="primary" onClick={()=>setView("task")}>用推荐方案生成实战卡 →</button></aside>
-        </div>
-      </section>}
+      {showAdd && <div className="modal-backdrop" onClick={() => setShowAdd(false)}><section className="add-modal" onClick={(e)=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowAdd(false)}>×</button><span>添加游戏视频</span><h2>任何游戏，都可以开始解析</h2><p>系统会自动识别游戏、模式、角色、武器或地图；识别不准时你可以随时纠正。</p><label className="upload-zone"><b>↑ 上传本地视频</b><small>MP4 / MOV / WebM · 建议 10 分钟以内</small><input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(e)=>handleFile(e.target.files?.[0])}/></label><div className="or"><i/>或<i/></div><div className="link-input"><input value={shareText} onChange={event=>setShareText(event.target.value)} placeholder="粘贴抖音分享链接或完整分享文本"/><button disabled={linkBusy} onClick={handleShareLink}>{linkBusy?"读取中…":"读取链接"}</button></div>{analysisError&&<div className="link-error">{analysisError}</div>}<div className="api-ready"><i>⌁</i><p><b>TikHub 视频解析已连接</b><small>取得视频后会自动抽取关键帧，并交给 qwen-vl-max 分析</small></p></div><small className="permission-note">请仅解析你有权使用的公开视频；视频地址仅用于本次分析</small></section></div>}
 
-      {view === "task" && <section className="page task-page">
-        <div className="page-title"><div><button onClick={() => setView("compare")}>← 返回对比</button><h1>下一局，只练这一件事</h1><p>根据你的条件，把多条攻略压成一个可验证任务。</p></div><button className={`quick-toggle ${quick?"on":""}`} onClick={()=>setQuick(!quick)}><i/> 10 秒快速模式</button></div>
+      {view === "task" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page task-page">
+        <div className="page-title"><div><button onClick={() => setView("feed")}>← 返回视频</button><h1>下一局，只练这一件事</h1><p>根据当前攻略和你的条件，生成一个可验证任务。</p></div><button className={`quick-toggle ${quick?"on":""}`} onClick={()=>setQuick(!quick)}><i/> 10 秒快速模式</button></div>
         <div className="task-layout">
           {!quick && <aside className="preferences"><span>01 · 个人条件</span><h3>让建议更适合你</h3><label>当前熟练度</label><div className="chips">{["刚开始","会基础操作","熟练"].map(x=><button className={level===x?"active":""} onClick={()=>setLevel(x)} key={x}>{x}</button>)}</div><label>本次学习目标</label><div className="chips">{["学操作","学决策","学配合","学资源"].map(x=><button className={goal===x?"active":""} onClick={()=>setGoal(x)} key={x}>{x}</button>)}</div><label>训练强度</label><select><option>简单尝试</option><option>正常练习</option><option>进阶挑战</option></select><small>字段会根据识别到的游戏类型动态调整</small></aside>}
-          <article className={`practice-card ${quick?"quick":""}`}><div className="card-top"><span>待实践 · 无畏契约 / 捷风</span><b>基于 {selected.length} 条攻略</b></div><div className="task-number">NEXT <strong>01</strong></div><label>你的单一训练目标</label><h1>每次突进前，完成一次<br/><em>队友距离确认</em></h1><p className="why">这是多条攻略的共同基础，也适合“{level}”阶段。下一局不要求拿到首杀，只验证进点是否同步。</p><div className="task-points"><div><b>触发</b><p>准备使用突进技能，队伍即将执行进点</p></div>{!quick&&<div><b>执行</b><p>看小地图 → 确认队友可补枪 → 等待道具 → 再突进</p></div>}<div className="abort"><b>放弃</b><p>队友未到、侦查信息不足或关键道具尚未准备</p></div><div><b>成功</b><p>完成一次有队友同步的进点，不强求首杀</p></div></div>{!quick&&<div className="card-sources">来源证据 <span>00:22</span><span>00:34</span><span>01:06</span></div>}<button className="start" onClick={()=>setFeedback("ready")}>{feedback==="ready"?"已放入待实践 · 开局前再看":"保存任务，下一局试试 →"}</button></article>
-          {!quick && <aside className="feedback"><span>02 · 局后反馈</span><h3>练完回来，只回答一件事</h3><p>这局是否执行了任务？不根据输赢判断攻略效果。</p>{["做到了","没做到","这局不适合"].map(x=><button key={x} className={feedback===x?"active":""} onClick={()=>setFeedback(x)}>{x}<i>→</i></button>)}{feedback&&feedback!=="ready"&&<div className="thanks">✓ 已记录，下张任务会根据反馈调整</div>}<div className="streak"><b>3</b><span>连续练习<br/><small>本周已尝试 2 个主题</small></span></div></aside>}
+          <article className={`practice-card ${quick?"quick":""}`}><div className="card-top"><span>{openedTask?"历史任务":"待实践"} · {taskData.game} / {taskData.tag}</span><b>{openedTask?new Date(openedTask.savedAt).toLocaleDateString("zh-CN"):"基于当前视频"}</b></div><div className="task-number">NEXT <strong>{openedTask?"↺":String(video.id).padStart(2,"0")}</strong></div><label>{taskData.isCollection?"你的单一复盘目标":"你的单一训练目标"}</label><h1>{taskData.isCollection?"观看关键片段并复述":"下一局尝试一次"}<br/><em>{taskData.title}</em></h1><p className="why">任务来自“{taskData.sourceTitle}”，难度为“{taskData.difficulty}”，并按“{level}”阶段呈现。{openedTask?.videoKey.startsWith("upload:")?"这是本地上传视频的任务快照；刷新后原始视频文件需重新选择。":taskData.isCollection?"该视频属于娱乐集锦，因此只生成观察与复盘任务。":"只验证这一项动作，不根据整局输赢判断效果。"}</p><div className="task-points"><div><b>触发</b><p>{taskData.trigger}</p></div>{!quick&&<div><b>执行</b><p>{taskData.execution}</p></div>}<div className="abort"><b>放弃</b><p>{taskData.abort}</p></div><div><b>成功</b><p>{taskData.success}</p></div></div>{!quick&&<div className="card-sources">来源证据 {taskData.evidence.map(time=><span key={time}>{time}</span>)}</div>}<button className="start" onClick={openedTask?()=>setView("profile"):saveCurrentTask}>{openedTask?"返回我的进度":feedback==="ready"?"已放入待实践 · 开局前再看":taskData.isCollection?"保存复盘任务 →":"保存任务，下一局试试 →"}</button></article>
+          {!quick && <aside className="feedback"><span>02 · 局后反馈</span><h3>练完回来，只回答一件事</h3><p>这局是否执行了任务？不根据输赢判断攻略效果。</p>{(["做到了","没做到","这局不适合"] as PracticeTask["status"][]).map(x=><button key={x} className={feedback===x?"active":""} onClick={()=>recordFeedback(x)}>{x}<i>→</i></button>)}{feedback&&feedback!=="ready"&&<div className="thanks">✓ 已记录，下张任务会根据反馈调整</div>}<div className="streak"><b>{practicedTasks.length}</b><span>累计反馈<br/><small>已尝试 {attemptedGames.size} 个游戏</small></span></div></aside>}
         </div>
-      </section>}
+      </section></div></aside>}
 
-      {view === "profile" && <section className="page profile-page"><div className="page-title"><div><h1>你的跨游戏学习进度</h1><p>收藏不是终点，执行过的攻略才会留在这里。</p></div></div><div className="stats"><article><span>本周练习</span><b>3</b><small>连续 3 次有反馈</small></article><article><span>已尝试游戏</span><b>2</b><small>无畏契约 · 英雄联盟</small></article><article><span>待实践</span><b>1</b><small>捷风 / 进点协同</small></article></div><article className="library"><h2>最近任务</h2><div><i>01</i><p><b>突进前完成一次队友距离确认</b><span>无畏契约 · 捷风 · 待实践</span></p><button onClick={()=>setView("task")}>打开任务 →</button></div><div><i>✓</i><p><b>争夺河蟹前先确认两路线权</b><span>英雄联盟 · 打野 · 已做到</span></p><button>查看复盘 →</button></div></article></section>}
+      {view === "profile" && <aside className="ai-panel mobile-feature-panel"><div className="panel-scroll"><section className="page profile-page"><div className="page-title"><div><button onClick={()=>setView("feed")}>← 返回视频</button><h1>我的进度</h1><p>收藏不是终点，执行过的攻略才会留在这里。</p></div></div><div className="stats"><article><span>已反馈</span><b>{practicedTasks.length}</b><small>真实局后记录</small></article><article><span>已尝试游戏</span><b>{attemptedGames.size}</b><small>{[...attemptedGames].join(" · ") || "等待第一次练习"}</small></article><article><span>待实践</span><b>{pendingTasks.length}</b><small>{pendingTasks[0]?.title || "暂无待办"}</small></article></div><article className="library"><h2>最近任务</h2>{tasks.length===0?<div className="empty-task"><p><b>还没有保存任务</b><span>从任意视频进入“待实践”，保存后会出现在这里。</span></p><button onClick={()=>setView("feed")}>去看视频 →</button></div>:tasks.slice(0,8).map((task,i)=><div key={task.id}><i>{task.status==="待实践"?String(i+1).padStart(2,"0"):"✓"}</i><p><b>{task.title}</b><span>{task.game} · {task.tag} · {task.status}</span></p><button onClick={()=>openHistoryTask(task)}>{task.status==="待实践"?"打开任务 →":"查看记录 →"}</button></div>)}</article></section></div></aside>}
+      </section>
     </main>
   );
 }
